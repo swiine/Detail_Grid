@@ -1,4 +1,4 @@
-CoWork 1.5.1 - chat, friends and live multiplayer drafting for Civil 3D 2025 / 2026
+CoWork 1.5.2 - chat, friends and live multiplayer drafting for Civil 3D 2025 / 2026
 ==========================================================================
 
 Its own tool: its own folder, settings and commands. It doesn't use or touch
