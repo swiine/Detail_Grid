@@ -10,6 +10,6 @@
   "liveRefreshMs": 200,
   "updates": "\\\\ttw\\dfs\\ttwcad\\jobs\\24\\241920\\civil\\sheets\\9\\_test script\\CoWork-release",
   "support": "coreyy",
-  "backupMinutes": 30,
+  "backupMinutes": 10,
   "backupKeep": 30
 }

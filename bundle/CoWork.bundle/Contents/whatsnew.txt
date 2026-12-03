@@ -1,4 +1,5 @@
 1.5.2
+- Safety copies of a CoWork session's drawing are made at least every 10 minutes while you host (was every 30), if anything changed.
 - Save from any PC in a CoWork session: a guest's SAVE (or Ctrl+S) asks the host's CoWork to save the real drawing, as soon as the guest's last change has reached it. Everyone gets "<host> saved <drawing>" on the command line. Watchers (view only) can't save.
 - Less lag: chat reads the shared folder far less - who's online, new people in a chat, pins and read ticks every 5 seconds instead of every half second, and new messages every 2 seconds once a chat has been quiet for a minute (back to every half second as soon as anyone writes). Lighter on the network for everyone.
 

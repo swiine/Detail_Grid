@@ -21,7 +21,9 @@ namespace CoWork
         private static readonly Dictionary<string, DateTime> _lastCopied = new(StringComparer.OrdinalIgnoreCase);
 
         public static int Keep => Math.Max(3, ChatHub.Settings.BackupKeep ?? 30);
-        public static int Minutes => ChatHub.Settings.BackupMinutes ?? 30;
+        /// <summary>Minutes between safety copies while hosting: at least every 10 minutes, whatever cowork.json says.</summary>
+        public static int Minutes => ChatHub.Settings.BackupMinutes is int m and > 0 and < MaxMinutes ? m : MaxMinutes;
+        public const int MaxMinutes = 10;
 
         /// <summary>Raised (on the UI thread) after a copy is made or restored.</summary>
         public static event Action? Changed;
