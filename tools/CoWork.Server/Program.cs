@@ -3,6 +3,7 @@ using CoWork.Core;
 // CoWork-Server.exe [--port 5391] [--data "\\server\share\CoWork-data"] [--release "\\server\share\CoWork-release"]
 //   --data     the CoWork-data folder: lets the server see licences you revoke (and drop those people straight away)
 //   --release  the folder CoWork-Admin publishes updates to: the server hands updates out (still signed by you)
+//   --licences only let in people with a licence (off by default: everyone except people you block)
 // Settings can also go in cowork-server.json next to the exe: { "port": 5391, "data": "...", "release": "..." }.
 // --install: start with Windows (when this user logs in) and come back within 5 minutes if it ever stops;
 // --uninstall removes that. Run them once, ideally from an admin command prompt (for the firewall rule).
@@ -15,6 +16,7 @@ if (!first) { Console.WriteLine("The CoWork server is already running on this PC
 
 int port = CoWorkServer.DefaultPort;
 string? data = null, release = null;
+bool licences = args.Any(a => a.Equals("--licences", StringComparison.OrdinalIgnoreCase));
 string config = Path.Combine(AppContext.BaseDirectory, "cowork-server.json");
 if (File.Exists(config))
 {
@@ -27,6 +29,7 @@ if (File.Exists(config))
                 case "port" when p.Value.TryGetInt32(out int n): port = n; break;
                 case "data": data = p.Value.GetString(); break;
                 case "release": release = p.Value.GetString(); break;
+                case "licences" or "licencesrequired": licences |= p.Value.ValueKind == System.Text.Json.JsonValueKind.True; break;
             }
     }
     catch (Exception ex) { Console.WriteLine($"Couldn't read {config}: {ex.Message}"); }
@@ -39,7 +42,8 @@ for (int i = 0; i < args.Length - 1; i++)
         case "--release": release = args[i + 1]; break;
     }
 
-using var server = new CoWorkServer(port, data, release, msg => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {msg}"));
+using var server = new CoWorkServer(port, data, release, msg => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {msg}"))
+    { LicencesRequired = licences };
 try { server.Start(); }
 catch (System.Net.Sockets.SocketException ex)
 {
@@ -47,7 +51,8 @@ catch (System.Net.Sockets.SocketException ex)
     return 1;
 }
 Console.WriteLine($"CoWork server running on {Environment.MachineName}:{port}");
-Console.WriteLine($"  Licences revoked: {(data == null ? "not checked (no --data folder)" : "read from " + data)}");
+Console.WriteLine($"  Who can connect:  {(licences ? "people with a licence" : "everyone except people you block")}");
+Console.WriteLine($"  Blocks/revokes:   {(data == null ? "not checked (no --data folder)" : "read from " + data)}");
 Console.WriteLine($"  Updates:          {(release == null ? "not served (no --release folder)" : "served from " + release)}");
 Console.WriteLine($"In cowork.json put:  \"server\": \"{Environment.MachineName}:{port}\"");
 Console.WriteLine("Press Ctrl+C to stop.");

@@ -1176,7 +1176,7 @@ namespace CoWork
             bool busy = ChatHub.Settings.IsBusy;
             p.Children.Add(new TextBlock
             {
-                Text = busy ? $"Do not disturb until {ChatHub.Settings.BusyUntil!.Value.LocalDateTime:ddd HH:mm} - pop-ups paused" : "Do not disturb: off",
+                Text = busy ? $"Do not disturb until {ChatHub.Settings.BusyUntil!.Value.LocalDateTime:ddd HH:mm} - pop-ups paused" : ChatHub.Settings.OnlyMyJobs ? "Do not disturb: on - only jobs you're working in get through. Busy pauses those too." : "Do not disturb: off",
                 Foreground = busy ? T.Warn : T.Dim, FontSize = 11.5, Margin = new Thickness(4, 0, 4, 3),
             });
             var buttons = new WrapPanel { Margin = new Thickness(4, 0, 4, 0) };
@@ -1540,7 +1540,15 @@ namespace CoWork
             })));
 
             _settings.Children.Add(Heading("Pop-ups"));
-            _settings.Children.Add(Check("New messages while CoWork is tucked away (@mentions always pop up)", ChatHub.Settings.Popups, on =>
+            _settings.Children.Add(Check("Do not disturb, except jobs I'm working in (that job's chat, someone opening a drawing in it, " +
+                "a session in it, a private message from someone in it). Everything else just counts as unread.", ChatHub.Settings.OnlyMyJobs, on =>
+            {
+                CiSettings mine = CiSettings.LoadUserOnly();
+                mine.OnlyMyJobs = on;
+                mine.Save();
+                ChatHub.Settings.OnlyMyJobs = on;
+            }));
+            _settings.Children.Add(Check("When that's off: new messages while CoWork is tucked away (@mentions always pop up)", ChatHub.Settings.Popups, on =>
             {
                 CiSettings mine = CiSettings.LoadUserOnly();
                 mine.Popups = on;

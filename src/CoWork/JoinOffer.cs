@@ -31,7 +31,7 @@ namespace CoWork
                     Commands.Write($"\n[CoWork] {s.HostName} is CoWorking in {file} - your copy is read-only. Join their session to work in it together (CWJOIN {s.Id}).");
                     CiUi.Announce($"{s.HostName} is CoWorking in {file}",
                         LiveDrafting.IsActive ? "Join their session? (You'll leave the one you're in.)" : "Join their session to work in it together, instead of a read-only copy.",
-                        "Join", () => Commands.Run("CWJOIN " + s.Id));
+                        "Join", () => Commands.Run("CWJOIN " + s.Id), myJob: true); // you opened that drawing
                 }, TaskScheduler.FromCurrentSynchronizationContext());
         }
     }

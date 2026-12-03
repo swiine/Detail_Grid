@@ -573,14 +573,14 @@ namespace CoWork
             {
                 Commands.Write($"\n[CoWork] {p.Name} also has {file} open" + (p.LiveSession != null ? " (they're CoWorking in it)." : "."));
                 Announce($"{p.Name} also has {file} open", "Message them, or CoWork in it together (CoWork page).", "Message " + p.Name,
-                    () => { Show(); _panel?.Select(ChatHub.OpenPrivate(p.User)); });
+                    () => { Show(); _panel?.Select(ChatHub.OpenPrivate(p.User)); }, myJob: true);
             }
             else
             {
                 Commands.Write($"\n[CoWork] {p.Name} opened {file} (job {a.Job}).");
                 if (!ChatHub.Settings.IsBusy)
                     Announce($"{p.Name} is in job {a.Job}", $"They opened {file}.", "Message " + p.Name,
-                        () => { Show(); _panel?.Select(ChatHub.OpenPrivate(p.User)); });
+                        () => { Show(); _panel?.Select(ChatHub.OpenPrivate(p.User)); }, myJob: true);
             }
             _panel?.RefreshSessionIfShown();
         }
@@ -664,11 +664,15 @@ namespace CoWork
             // Already looking at the chat: no pop-up, unless you're @mentioned somewhere else.
             if (!mentioned && _panel != null && IsVisible && _panel.IsExpanded && _panel.Page == Page.Chat) return;
             string preview = m.Text.Length > 150 ? m.Text[..150] + "..." : m.Text;
+            System.Collections.Generic.HashSet<string> myJobs = PopupRules.JobsOf(ChatHub.OpenDrawings);
+            bool onlyMyJobs = ChatHub.Settings.OnlyMyJobs;
+            // Always do not disturb (the default): only your jobs get through; the rest is just counted as unread.
+            if (onlyMyJobs && !PopupRules.ForMessageInMyJobs(room.Id, myJobs, ChatHub.LastSeenOf(m.User)?.OpenDrawings)) return;
             Commands.Write($"\n[CoWork - {room.Title}] {(mentioned ? "@ " : "")}{m.Name}: {preview.Replace('\n', ' ')}");
-            // Pop up only for what's meant for you: a private message, an @mention, or a job you're working in.
-            if (!PopupRules.ForMessage(room.Id, mentioned, PopupRules.JobsOf(ChatHub.OpenDrawings))) return;
-            // Do not disturb pauses every pop-up; otherwise @mentions always pop up, the rest only if pop-ups are on.
-            if (ChatHub.Settings.IsBusy || (!ChatHub.Settings.Popups && !mentioned) || _tray == null) return;
+            // Otherwise pop up only for what's meant for you: a private message, an @mention, or a job you're working in.
+            if (!onlyMyJobs && !PopupRules.ForMessage(room.Id, mentioned, myJobs)) return;
+            // Busy (CWBUSY) pauses every pop-up; otherwise @mentions and your jobs always pop up, the rest only if pop-ups are on.
+            if (ChatHub.Settings.IsBusy || (!ChatHub.Settings.Popups && !mentioned && !onlyMyJobs) || _tray == null) return;
             try
             {
                 var bubble = new TrayItemBubbleWindow
@@ -688,9 +692,10 @@ namespace CoWork
         }
 
         /// <summary>A pop-up from the status-bar icon with a link (doesn't block Civil 3D).</summary>
-        public static void Announce(string title, string text, string link, Action onLink)
+        /// <param name="myJob">It's about a job you're working in (still shown when do not disturb lets only your jobs through).</param>
+        public static void Announce(string title, string text, string link, Action onLink, bool myJob = false)
         {
-            if (_tray == null || ChatHub.Settings.IsBusy) return;
+            if (_tray == null || ChatHub.Settings.IsBusy || (ChatHub.Settings.OnlyMyJobs && !myJob)) return;
             try
             {
                 var bubble = new TrayItemBubbleWindow { Title = title, Text = text, HyperText = link, IconType = IconType.Information };

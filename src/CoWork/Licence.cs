@@ -12,7 +12,8 @@ using CoWork.Core;
 namespace CoWork
 {
     /// <summary>
-    /// Only people you've approved can use CoWork. A licence (signed with your private key) can come from:
+    /// Who can use CoWork. Licences are switched off unless cowork.json says "licencesRequired": true - then everyone
+    /// can, except logins on a signed block list (CoWork-Admin K). With licences on, only people you've approved. A licence (signed with your private key) can come from:
     /// a key the person pasted (%APPDATA%\CoWork\license.key), one you approved for them in the shared folder
     /// (CoWork-data\licences\&lt;login&gt;.key - written by the admin tool), or a site key shipped with CoWork.
     /// Without one, CoWork shows only the licence window. Revoked or expired licences lock it again (checked at
@@ -38,6 +39,7 @@ namespace CoWork
 
         public static string PastedKeyFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoWork", "license.key");
         private static string DataFolder => CiSettings.Load().Folder ?? "";
+        public static bool LicencesRequired => CiSettings.Load().LicencesRequired;
 
         private static string? ReadText(string path)
         {
@@ -79,7 +81,7 @@ namespace CoWork
                 try { Directory.CreateDirectory(keptDir); File.WriteAllText(file, text); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
-            var (state, info, key) = Licensing.Find(keys, revoked, User, Domain, Machine, DateOnly.FromDateTime(DateTime.Today));
+            var (state, info, key) = Licensing.Decide(LicencesRequired, keys, revoked, User, Domain, Machine, DateOnly.FromDateTime(DateTime.Today));
             Key = state == LicenseState.Valid ? key : null;
             // Keep a working key on this PC, so the next start doesn't depend on the network being ready.
             if (state == LicenseState.Valid && key != null && ReadText(PastedKeyFile)?.Trim() != key.Trim())
@@ -129,7 +131,7 @@ namespace CoWork
                 if (!_started && _onUnlocked != null) Changed(); // licensed, but CoWork was still waiting to start
                 return true;
             }
-            Commands.Write("\nCoWork isn't licensed for you yet - see the CoWork licence window.");
+            Commands.Write(State == LicenseState.Blocked ? "\nCoWork is unavailable." : "\nCoWork isn't licensed for you yet - see the CoWork licence window.");
             ShowWindow();
             return false;
         }
@@ -215,7 +217,7 @@ namespace CoWork
             (State, Info) = (state, info);
             if (Ok) return;
             _recheck?.Stop();
-            Commands.Write($"\nCoWork has been locked: {Describe(state, info)}");
+            Commands.Write(state == LicenseState.Blocked ? "\nCoWork is unavailable." : $"\nCoWork has been locked: {Describe(state, info)}");
             try { LiveDrafting.Leave(notify: true); } catch (System.Exception swallowed) { CoWork.Core.Log.Swallowed(swallowed); }
             try { ChatHub.Stop(); } catch (System.Exception swallowed) { CoWork.Core.Log.Swallowed(swallowed); }
             CiUi.Hide();
@@ -235,7 +237,7 @@ namespace CoWork
             {
                 _started = true;
                 HideWindow();
-                Commands.Write($"\nCoWork licence accepted: {Licensing.Describe(Info!)}");
+                if (Info?.Id != Licensing.OpenId) Commands.Write($"\nCoWork licence accepted: {Licensing.Describe(Info!)}");
                 _onUnlocked?.Invoke();
                 KeepChecking();
             }
@@ -245,7 +247,8 @@ namespace CoWork
 
         public static string Describe(LicenseState state, LicenseInfo? info) => state switch
         {
-            LicenseState.Valid => "Licensed: " + Licensing.Describe(info!),
+            LicenseState.Valid => info?.Id == Licensing.OpenId ? Licensing.Describe(info) : "Licensed: " + Licensing.Describe(info!),
+            LicenseState.Blocked => "CoWork is unavailable. Ask your CoWork admin if you think that's a mistake.",
             LicenseState.Missing => "CoWork needs a licence. Ask for access below.",
             LicenseState.Invalid => "That key isn't a genuine CoWork licence.",
             LicenseState.Revoked => "Your CoWork licence has been cancelled.",
@@ -278,6 +281,12 @@ namespace CoWork
             head.Children.Add(new TextBlock { Text = "CoWork", FontSize = 18, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
             p.Children.Add(head);
             p.Children.Add(_status);
+            if (!LicenceGate.LicencesRequired) // no licences needed: nothing to ask for or paste
+            {
+                Content = new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                Refresh();
+                return;
+            }
 
             p.Children.Add(Label("Ask for access"));
             var request = Button("Request access", filled: true);

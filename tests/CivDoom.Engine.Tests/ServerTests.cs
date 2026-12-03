@@ -16,9 +16,9 @@ public class ServerTests : IDisposable
 
     public void Dispose() { try { Directory.Delete(_root, true); } catch { } }
 
-    private CoWorkServer NewServer(string? data = null, string? release = null)
+    private CoWorkServer NewServer(string? data = null, string? release = null, bool licences = true)
     {
-        var s = new CoWorkServer(0, data, release, address: IPAddress.Loopback, publicKey: _pub);
+        var s = new CoWorkServer(0, data, release, address: IPAddress.Loopback, publicKey: _pub) { LicencesRequired = licences };
         s.Start();
         return s;
     }
@@ -96,6 +96,24 @@ public class ServerTests : IDisposable
 
         host.SendTyping("lobby");
         Assert.Equal(("lobby", "coreyy"), await Within(typing));
+    }
+
+    [Fact]
+    public async Task WithLicencesOffEveryoneGetsInExceptBlockedLogins()
+    {
+        string data = Path.Combine(_root, "data");
+        Directory.CreateDirectory(Licensing.Folder(data));
+        File.WriteAllText(Licensing.RevokedFile(data),
+            Licensing.SignRevoked(new Licensing.RevokedList(1, new[] { Licensing.BlockId(@"OFFICE\Eve") }), _priv));
+        using CoWorkServer server = NewServer(data, licences: false);
+        using ServerClient sam = Client(server, "sam", "");
+        using ServerClient eve = Client(server, "eve", Licence("l1", "eve"));
+        var why = new TaskCompletionSource<string>();
+        eve.Refused += w => why.TrySetResult(w);
+        sam.Start(); eve.Start();
+        await Until(() => sam.Connected);
+        Assert.Equal("blocked", await Within(why));
+        Assert.Equal(new[] { "sam" }, server.Online);
     }
 
     [Fact]

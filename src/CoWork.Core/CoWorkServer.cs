@@ -43,6 +43,9 @@ public sealed class CoWorkServer : IDisposable
     private readonly ConcurrentDictionary<Client, byte> _clients = new();
     private Timer? _recheck;
 
+    /// <summary>Licences needed to connect (off = everyone except blocked logins; cowork-server.json "licences": true).</summary>
+    public bool LicencesRequired { get; set; }
+
     /// <summary>The clock used for licence expiry (tests set it).</summary>
     public Func<DateOnly> Today { get; set; } = () => DateOnly.FromDateTime(DateTime.Today);
 
@@ -202,8 +205,11 @@ public sealed class CoWorkServer : IDisposable
 
     private string? CheckLicence(Client c)
     {
+        Licensing.RevokedSet revoked = Revoked();
+        if (revoked.Blocks(c.User)) return "blocked";
+        if (!LicencesRequired) { c.Info = Licensing.Open(c.Domain); return null; }
         var (state, info) = Licensing.Check(c.Licence, c.User, c.Domain, c.Machine, Today(), _publicKey);
-        if (state == LicenseState.Valid && info != null && Revoked().Revokes(info)) state = LicenseState.Revoked;
+        if (state == LicenseState.Valid && info != null && revoked.Revokes(info)) state = LicenseState.Revoked;
         c.Info = info;
         return state switch
         {

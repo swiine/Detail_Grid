@@ -616,3 +616,79 @@ public class CoWorkTests : IDisposable
         Assert.Empty(LiveFolder.ActiveSessions(_folder));
     }
 }
+
+/// <summary>Licences switched off: everyone gets in, except logins on a signed block list.</summary>
+public class BlockListTests
+{
+    private readonly (string Pub, string Priv) _k = Licensing.NewKeyPair();
+    private static readonly DateOnly Today = new(2026, 12, 3);
+
+    private Licensing.RevokedSet Lists(params string?[] texts) => Licensing.RevokedAll(texts, _k.Pub);
+
+    [Fact]
+    public void WithLicencesOffAnyoneGetsInUnlessBlocked()
+    {
+        var none = Licensing.RevokedSet.None;
+        var (state, info, key) = Licensing.Decide(false, Array.Empty<string?>(), none, "sam", "OFFICE", "PC1", Today, _k.Pub);
+        Assert.Equal(LicenseState.Valid, state);
+        Assert.Equal(Licensing.OpenId, info!.Id);
+        Assert.Null(key);
+
+        // With licences on, the same person without a licence is still locked out.
+        Assert.Equal(LicenseState.Missing, Licensing.Decide(true, Array.Empty<string?>(), none, "sam", "OFFICE", "PC1", Today, _k.Pub).State);
+
+        // An old licence is still handed on (for servers that ask for one).
+        string lic = Licensing.Issue(new LicenseInfo("l1", "Sam", new[] { "sam" }), _k.Priv);
+        Assert.Equal(lic, Licensing.Decide(false, new[] { lic }, none, "sam", "OFFICE", "PC1", Today, _k.Pub).Key);
+
+        var blocked = Lists(Licensing.SignRevoked(new Licensing.RevokedList(1, new[] { Licensing.BlockId("Sam") }), _k.Priv));
+        Assert.Equal(LicenseState.Blocked, Licensing.Decide(false, new[] { lic }, blocked, @"OFFICE\SAM", "OFFICE", "PC1", Today, _k.Pub).State);
+        Assert.Equal(LicenseState.Blocked, Licensing.Decide(true, new[] { lic }, blocked, "sam", "OFFICE", "PC1", Today, _k.Pub).State);
+        Assert.Equal(LicenseState.Valid, Licensing.Decide(false, new[] { lic }, blocked, "jo", "OFFICE", "PC1", Today, _k.Pub).State);
+        Assert.Equal(new[] { "sam" }, blocked.BlockedUsers());
+    }
+
+    [Fact]
+    public void BlocksCantBeFakedOrUndoneByAnOlderList()
+    {
+        var (otherPub, otherPriv) = Licensing.NewKeyPair();
+        _ = otherPub;
+        string fake = Licensing.SignRevoked(new Licensing.RevokedList(9, new[] { Licensing.BlockId("jo") }), otherPriv);
+        Assert.False(Lists(fake).Blocks("jo"));
+
+        string v1 = Licensing.SignRevoked(new Licensing.RevokedList(1, new[] { Licensing.BlockId("sam") }), _k.Priv);
+        string v2 = Licensing.SignRevoked(new Licensing.RevokedList(2, Array.Empty<string>()), _k.Priv); // unblocked
+        Assert.True(Lists(v1).Blocks("sam"));
+        Assert.False(Lists(v1, v2).Blocks("sam"));                     // the newest list counts
+    }
+
+    [Fact]
+    public void DeputiesCanBlockAndTheMainAdminCanLetThemBackIn()
+    {
+        var (_, deputyFile) = Licensing.MakeDeputy("Matt", null, _k.Priv);
+        string byDeputy = Licensing.SignRevokedAsDeputy(new Licensing.RevokedList(1, new[] { Licensing.BlockId("sam") }), deputyFile, _k.Pub);
+        Assert.True(Lists(byDeputy).Blocks("sam"));
+        string allow = Licensing.SignRevoked(new Licensing.RevokedList(1, new[] { Licensing.AllowId("sam") }), _k.Priv);
+        Assert.False(Lists(byDeputy, allow).Blocks("sam"));
+        Assert.Empty(Lists(byDeputy, allow).BlockedUsers());
+
+        // A deputy's "allow" doesn't undo the main admin's block.
+        string mainBlock = Licensing.SignRevoked(new Licensing.RevokedList(1, new[] { Licensing.BlockId("jo") }), _k.Priv);
+        string deputyAllow = Licensing.SignRevokedAsDeputy(new Licensing.RevokedList(2, new[] { Licensing.AllowId("jo") }), deputyFile, _k.Pub);
+        Assert.True(Lists(mainBlock, deputyAllow).Blocks("jo"));
+    }
+
+    [Fact]
+    public void LicencesAreOffUnlessCoWorkJsonTurnsThemOn()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "cw-lic-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string defaults = Path.Combine(dir, "cowork.json"), user = Path.Combine(dir, "settings.json");
+        File.WriteAllText(defaults, "{\"folder\": \"C:\\\\x\"}");
+        Assert.False(CiSettings.Load(defaults, user).LicencesRequired);
+        File.WriteAllText(defaults, "{\"licencesRequired\": true}");
+        File.WriteAllText(user, "{\"licencesRequired\": false}");               // a person can't switch them off for themselves
+        Assert.True(CiSettings.Load(defaults, user).LicencesRequired);
+        Directory.Delete(dir, true);
+    }
+}

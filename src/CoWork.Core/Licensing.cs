@@ -18,7 +18,8 @@ public sealed record LicenseInfo(string Id, string Licensee, string[] Users, str
 /// </summary>
 public sealed record DeputyCert(string Id, string Name, string PublicKey, DateOnly? Until, DateTimeOffset Issued);
 
-public enum LicenseState { Missing, Invalid, Revoked, Expired, NotForThisUser, NotForThisPc, Valid }
+/// <summary>Blocked: this login is on a signed block list (works whether licences are needed or not).</summary>
+public enum LicenseState { Missing, Invalid, Revoked, Expired, NotForThisUser, NotForThisPc, Blocked, Valid }
 
 /// <summary>
 /// Licence keys: the licence details plus an ECDSA (P-256) signature made with the issuer's private key. CoWork holds
@@ -157,7 +158,7 @@ public static class Licensing
     }
 
     /// <summary>A short, human description of a licence ("Sam Smith - sam, jo - until 31 Dec 2027").</summary>
-    public static string Describe(LicenseInfo i) =>
+    public static string Describe(LicenseInfo i) => i.Id == OpenId ? i.Licensee :
         $"{i.Licensee} - " + (i.Users.Contains("*") ? "everyone" + (i.Domain != null ? $" on {i.Domain}" : "") : string.Join(", ", i.Users))
         + (i.Machines is { Length: > 0 } m ? $" - PCs: {string.Join(", ", m)}" : "")
         + (i.Expires is { } e ? $" - until {e:d MMM yyyy}" : " - no expiry")
@@ -293,6 +294,59 @@ public static class Licensing
 
         public bool Revokes(LicenseInfo i) =>
             ByMain.Contains(i.Id) || (i.DeputyId != null && ByMain.Contains(i.DeputyId)) || ByDeputies.Contains(i.Id);
+
+        /// <summary>
+        /// Whether this login is blocked: on your list, or on a deputy's list unless your list lets them back in
+        /// (so you can undo a deputy's block; a deputy can't undo yours).
+        /// </summary>
+        public bool Blocks(string user)
+        {
+            string id = BlockId(user);
+            return ByMain.Contains(id) || (ByDeputies.Contains(id) && !ByMain.Contains(AllowId(user)));
+        }
+
+        /// <summary>The logins blocked right now.</summary>
+        public IEnumerable<string> BlockedUsers() => ByMain.Concat(ByDeputies)
+            .Where(x => x.StartsWith(BlockPrefix, StringComparison.Ordinal)).Select(x => x[BlockPrefix.Length..])
+            .Where(Blocks).Distinct().OrderBy(x => x);
+    }
+
+    // ---------------------------------------------------------------- blocking people (no licences needed)
+
+    /// <summary>
+    /// Licences can be switched off ("licencesRequired": false in cowork.json, the default): then everyone can use
+    /// CoWork, except logins on a block list. Blocks go in the same signed, numbered revoked lists as licence ids
+    /// ("user:sam"), so they can't be faked, and deleting a list or putting an older one back doesn't undo one.
+    /// </summary>
+    public const string BlockPrefix = "user:";
+    public const string OpenId = "open";
+
+    /// <summary>The id a block of this login is kept under ("DOMAIN\Sam" and "sam" are the same person).</summary>
+    public static string BlockId(string user) => BlockPrefix + Login(user);
+    /// <summary>Lets someone back in who a deputy blocked (only counts on your main list).</summary>
+    public static string AllowId(string user) => "allow:" + BlockId(user);
+
+    public static string Login(string user)
+    {
+        string u = user.Trim();
+        int slash = u.LastIndexOf('\\');
+        return (slash >= 0 ? u[(slash + 1)..] : u).ToLowerInvariant();
+    }
+
+    /// <summary>What "licensed" means when licences are switched off: everyone.</summary>
+    public static LicenseInfo Open(string domain) => new(OpenId, "Open to everyone - no licence needed", new[] { "*" }, domain);
+
+    /// <summary>
+    /// Whether this person can use CoWork: blocked logins never; otherwise, with licences switched off, everyone;
+    /// with them on, the usual licence check. Key = a working licence key if they have one (older servers ask for it).
+    /// </summary>
+    public static (LicenseState State, LicenseInfo? Info, string? Key) Decide(bool licencesRequired, IEnumerable<string?> candidateKeys,
+        RevokedSet revoked, string user, string domain, string machine, DateOnly today, string publicKey = PublicKey)
+    {
+        if (revoked.Blocks(user)) return (LicenseState.Blocked, null, null);
+        var (state, info, key) = Find(candidateKeys, revoked, user, domain, machine, today, publicKey);
+        if (licencesRequired) return (state, info, key);
+        return (LicenseState.Valid, Open(domain), state == LicenseState.Valid ? key : null);
     }
 
     public static RevokedSet RevokedAll(IEnumerable<string?> texts, string publicKey = PublicKey)

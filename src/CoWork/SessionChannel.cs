@@ -44,7 +44,8 @@ namespace CoWork
             {
                 try
                 {
-                    var server = new CoWorkServer(port, ChatHub.DataFolder, null, msg => Log.Info("Session server: " + msg), IPAddress.Any);
+                    var server = new CoWorkServer(port, ChatHub.DataFolder, null, msg => Log.Info("Session server: " + msg), IPAddress.Any)
+                        { LicencesRequired = ChatHub.Settings.LicencesRequired };
                     server.Start();
                     _hosted = server;
                     Log.Info($"Started the session server on port {server.Port}");

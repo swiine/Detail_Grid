@@ -8,6 +8,23 @@ built in, so it can check licences and updates but can never make them.
 > Anyone who has it can let people in and publish code that every CoWork PC will run.
 > If you lose it, a new key pair and a new build are needed, and everyone reinstalls once.
 
+## Licences are switched off (1.5.1 and later)
+
+Since 1.5.1 nobody needs a licence: everyone who installs CoWork can use it, with no licence window, no requests and
+nothing to approve. The licence code is all still there. To switch it back on, add `"licencesRequired": true` to
+`cowork.json` in the bundle (and next to CoWork-Admin), and `"licences": true` to `cowork-server.json` if you run the
+office server; the licence menu options below come back in CoWork-Admin.
+
+What you can still do is **block a person**: CoWork-Admin **K** (unblock with **U**). Their CoWork says
+"CoWork is unavailable" within 10 minutes (or at their next start), and the CoWork server turns them away. Blocks go in
+the same signed, numbered `revoked.key` list as revoked licences (as `user:<login>`), so they can't be faked, and
+deleting the list or putting back an older one doesn't undo them. Deputies can block too (their own list); you can
+unblock someone a deputy blocked, but a deputy can't unblock someone you blocked. Blocks work whether licences are on
+or off.
+
+The trade-off: with licences off, anyone who can install CoWork and reach the CoWork folder can use it. Keeping the
+CoWork-data folder on the office network (and its permissions, below) is what keeps it to the office.
+
 ## The CoWork Admin tool
 
 Unzip `CoWork-Admin.zip` somewhere only you can reach and double-click `CoWork-Admin.exe`

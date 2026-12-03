@@ -1,3 +1,7 @@
+1.5.1
+- Do not disturb is always on: CoWork only pops up (or writes to the command line) for jobs you're working in - that job's chat, someone opening a drawing in it, a CoWork session in it, or a private message from someone working in it. Everything else, @mentions included, just adds to the unread counts. Untick it in Settings > Pop-ups to go back to the old rules. Busy (CWBUSY) still pauses everything.
+- No more licences: everyone at the office can use CoWork without asking for access or pasting a key. Your admin can still block a person (CoWork is then unavailable for them).
+
 1.5.0
 - Alignments and design profiles sync in CoWork sessions: move a PI, change a curve radius or a spiral, drag a PVI or lengthen a vertical curve and everyone's drawing follows. New ones are added on everyone's PC and deleted ones go. Corridors that follow a changed alignment or profile rebuild by themselves on every PC.
 - Test group for updates: publish a new version to a few people first (CoWork-Admin, 4 then 2), then give it to everyone (T) - or roll everyone back one version (B) if something's wrong. Each PC runs exactly the version it's given, so a roll back takes effect too.

@@ -15,6 +15,9 @@ DeputyCert? me = isDeputy ? Licensing.DeputyOf(File.ReadAllText(deputyFile)) : n
 if (isDeputy && me == null) { Console.WriteLine("cowork-deputy.key isn't a valid CoWork deputy key."); Console.ReadLine(); return; }
 string logFile = Path.Combine(here, "issued-licences.csv");
 var config = ReadConfig(Path.Combine(here, "cowork.json"));
+// Licences are switched off unless cowork.json says "licencesRequired": true. The licence options stay in the code
+// and come back when that's turned on; blocking works either way.
+bool licences = config.Licences;
 
 if (args.Length >= 3 && args[0] == "sign") // build step: sign <folder> <version>
 {
@@ -30,37 +33,49 @@ if (!isDeputy && !File.Exists(keyFile)) Console.WriteLine($"Note: no cowork-priv
 while (true)
 {
     Console.WriteLine();
-    Console.WriteLine("  1  Approve access requests");
-    Console.WriteLine("  P  Pre-approve people (before they ask)");
-    Console.WriteLine("  2  Issue a licence");
-    Console.WriteLine(isDeputy ? "  3  Revoke (cancel) a licence" : "  3  Revoke (cancel) a licence or a deputy");
+    if (licences)
+    {
+        Console.WriteLine("  1  Approve access requests");
+        Console.WriteLine("  P  Pre-approve people (before they ask)");
+        Console.WriteLine("  2  Issue a licence");
+    }
+    else Console.WriteLine("  (Licences are off: everyone can use CoWork except people you block.)");
+    Console.WriteLine("  K  Block a person (CoWork becomes unavailable for them)");
+    Console.WriteLine("  U  Unblock a person");
+    if (licences || !isDeputy)
+        Console.WriteLine(isDeputy ? "  3  Revoke (cancel) a licence" : licences ? "  3  Revoke (cancel) a licence or a deputy" : "  3  Revoke a deputy");
     if (!isDeputy)
     {
         Console.WriteLine("  4  Publish an update (to everyone or the test group)");
         Console.WriteLine("  T  Test group: who's in it, give the test version to everyone, or stop the test");
         Console.WriteLine("  B  Roll back: everyone back to the version before");
-        Console.WriteLine("  D  Make a deputy (someone else who can approve people)");
+        Console.WriteLine("  D  Make a deputy (someone else who can block people" + (licences ? " and approve them" : "") + ")");
     }
     Console.WriteLine("  R  Problem reports and logs");
-    Console.WriteLine("  5  Check a licence key");
-    Console.WriteLine("  6  List licences issued");
+    if (licences)
+    {
+        Console.WriteLine("  5  Check a licence key");
+        Console.WriteLine("  6  List licences issued");
+    }
     Console.WriteLine("  0  Exit");
     string pick = Ask("Choose");
     try
     {
         switch (pick)
         {
-            case "1": Approve(); break;
-            case "p": case "P": PreApprove(); break;
-            case "2": IssueByHand(); break;
-            case "3": Revoke(); break;
+            case "1" when licences: Approve(); break;
+            case "p" or "P" when licences: PreApprove(); break;
+            case "2" when licences: IssueByHand(); break;
+            case "k" or "K": Block(); break;
+            case "u" or "U": Unblock(); break;
+            case "3" when licences || !isDeputy: Revoke(); break;
             case "4" when !isDeputy: Publish(); break;
             case "t" or "T" when !isDeputy: TestGroup(); break;
             case "b" or "B" when !isDeputy: RollBack(); break;
             case "d" or "D" when !isDeputy: MakeDeputy(); break;
             case "r" or "R": Reports(); break;
-            case "5": CheckKey(); break;
-            case "6": ListIssued(); break;
+            case "5" when licences: CheckKey(); break;
+            case "6" when licences: ListIssued(); break;
             case "0": case "": return;
         }
     }
@@ -180,7 +195,7 @@ void Revoke()
             items.Add((li.Id, Licensing.Describe(li), false));
     foreach (var (id, text) in ReadLog())
         if (items.All(x => x.Id != id)) items.Add((id, text, text.Contains("(DEPUTY)")));
-    var live = items.Where(x => !now.ByMain.Contains(x.Id) && !now.ByDeputies.Contains(x.Id) && !(isDeputy && x.Deputy)).ToList();
+    var live = items.Where(x => !now.ByMain.Contains(x.Id) && !now.ByDeputies.Contains(x.Id) && !(isDeputy && x.Deputy) && (licences || x.Deputy)).ToList();
     if (live.Count == 0) { Console.WriteLine("Nothing to revoke."); return; }
     for (int i = 0; i < live.Count; i++) Console.WriteLine($"  {i + 1,2}  [{live[i].Id}] {live[i].Text}");
     string pick = Ask("Which to revoke (numbers or ids, comma separated)");
@@ -190,21 +205,62 @@ void Revoke()
     if (isDeputy) ids.RemoveAll(id => items.Any(x => x.Id == id && x.Deputy));
     if (ids.Count == 0) return;
 
-    // Add to your own numbered list (main key) or this deputy's own list, and keep a copy here too.
+    ChangeMyList(data, ids, Array.Empty<string>());
+    foreach (string id in ids)
+        foreach (string f in Directory.GetFiles(Licensing.Folder(data), "*.key"))
+            if (Licensing.Read(File.ReadAllText(f))?.Id == id) File.Delete(f);
+    Console.WriteLine($"Revoked {string.Join(", ", ids)}. CoWork locks for them within 10 minutes (or at their next start).");
+}
+
+// Adds to (and takes off) your own numbered list (main key) or this deputy's own list, and keeps a copy here too.
+void ChangeMyList(string data, IEnumerable<string> add, IEnumerable<string> remove)
+{
     string signer = isDeputy ? me!.Id : "main";
     string sharedFile = isDeputy ? Licensing.DeputyRevokedFile(data, me!.Id) : Licensing.RevokedFile(data);
     string localCopy = Path.Combine(here, isDeputy ? "revoked-mine.key" : "revoked.key");
     Licensing.RevokedSet mine = Licensing.RevokedAll(new[] { ReadIf(sharedFile), ReadIf(localCopy) });
     var current = Licensing.ReadRevokedSigned(mine.Keep.GetValueOrDefault(signer))?.List ?? new Licensing.RevokedList(0, Array.Empty<string>());
-    var next = new Licensing.RevokedList(current.Serial + 1, current.Ids.Concat(ids).ToArray());
+    var gone = new HashSet<string>(remove);
+    var next = new Licensing.RevokedList(current.Serial + 1, current.Ids.Where(x => !gone.Contains(x)).Concat(add).ToArray());
     string signed = isDeputy ? Licensing.SignRevokedAsDeputy(next, File.ReadAllText(deputyFile)) : Licensing.SignRevoked(next, ReadKey());
     Directory.CreateDirectory(Licensing.Folder(data));
     File.WriteAllText(sharedFile, signed);
     File.WriteAllText(localCopy, signed); // your own copy, in case someone deletes the shared one
-    foreach (string id in ids)
-        foreach (string f in Directory.GetFiles(Licensing.Folder(data), "*.key"))
-            if (Licensing.Read(File.ReadAllText(f))?.Id == id) File.Delete(f);
-    Console.WriteLine($"Revoked {string.Join(", ", ids)}. CoWork locks for them within 10 minutes (or at their next start).");
+}
+
+void Block()
+{
+    string data = DataFolder();
+    Licensing.RevokedSet now = AllRevoked(data);
+    var blocked = now.BlockedUsers().ToList();
+    Console.WriteLine(blocked.Count == 0 ? "Nobody is blocked." : "Blocked now: " + string.Join(", ", blocked));
+    var users = Ask("Windows login(s) to block, comma separated (e.g. sam.smith)")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Licensing.Login)
+        .Where(u => u.Length > 0 && !now.Blocks(u)).Distinct().ToList();
+    if (users.Count == 0) { Console.WriteLine("Nobody new - nothing changed."); return; }
+    // Blocking someone you'd let back in (after a deputy blocked them) takes that back too.
+    ChangeMyList(data, users.Select(Licensing.BlockId), users.Select(Licensing.AllowId));
+    Console.WriteLine($"Blocked {string.Join(", ", users)}. CoWork becomes unavailable for them within 10 minutes (or at their next start).");
+}
+
+void Unblock()
+{
+    string data = DataFolder();
+    Licensing.RevokedSet now = AllRevoked(data);
+    var blocked = now.BlockedUsers().ToList();
+    if (blocked.Count == 0) { Console.WriteLine("Nobody is blocked."); return; }
+    for (int i = 0; i < blocked.Count; i++) Console.WriteLine($"  {i + 1,2}  {blocked[i]}");
+    var users = new List<string>();
+    foreach (string p in Ask("Which to unblock (numbers or logins, comma separated)").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        users.Add(int.TryParse(p, out int n) && n >= 1 && n <= blocked.Count ? blocked[n - 1] : Licensing.Login(p));
+    users = users.Where(u => u.Length > 0).Distinct().ToList();
+    if (users.Count == 0) return;
+    // Off your own list; someone a deputy blocked is let back in by your list (a deputy can only undo their own blocks).
+    ChangeMyList(data, isDeputy ? Array.Empty<string>() : users.Where(u => now.ByDeputies.Contains(Licensing.BlockId(u))).Select(Licensing.AllowId),
+        users.Select(Licensing.BlockId));
+    var still = AllRevoked(data);
+    foreach (string u in users)
+        Console.WriteLine(still.Blocks(u) ? $"{u} is still blocked (by someone else's list - ask the main admin)." : $"{u} can use CoWork again (within 15 seconds if Civil 3D is open).");
 }
 
 Licensing.RevokedSet AllRevoked(string data)
@@ -392,13 +448,14 @@ static DateOnly? AskDate(string q)
     }
 }
 
-static (string? Folder, string? Updates) ReadConfig(string path)
+static (string? Folder, string? Updates, bool Licences) ReadConfig(string path)
 {
     try
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         string? Get(string k) => doc.RootElement.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-        return (Get("folder"), Get("updates"));
+        bool on = doc.RootElement.TryGetProperty("licencesRequired", out var l) && l.ValueKind == JsonValueKind.True;
+        return (Get("folder"), Get("updates"), on);
     }
-    catch { return (null, null); }
+    catch { return (null, null, false); }
 }

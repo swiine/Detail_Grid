@@ -274,4 +274,35 @@ public class PopupRuleTests
         Assert.True(PopupRules.ForMessage(Rooms.Lobby, true, mine));                          // ...unless @mentioned
         Assert.False(PopupRules.ForMessage("job-252525", false, PopupRules.JobsOf(Array.Empty<string>()))); // no drawings open
     }
+
+    [Fact]
+    public void DoNotDisturbLetsOnlyYourJobsThrough()
+    {
+        var mine = PopupRules.JobsOf(new[] { @"\\ttw\dfs\ttwcad\jobs\25\252525\civil\sheets\0\C-ROAD.dwg" });
+        string dm = Rooms.Private("coreyy", "matt");
+        var inMyJob = new[] { @"\\ttw\dfs\ttwcad\jobs\25\252525\civil\sheets\0\C-DRAIN.dwg" };
+        var elsewhere = new[] { @"\\ttw\dfs\ttwcad\jobs\25\251920\civil\sheets\0\C-ROAD.dwg" };
+        Assert.True(PopupRules.ForMessageInMyJobs("job-252525", mine, null));          // your job's chat
+        Assert.False(PopupRules.ForMessageInMyJobs("job-251920", mine, inMyJob));      // another job's chat
+        Assert.False(PopupRules.ForMessageInMyJobs(Rooms.Lobby, mine, inMyJob));       // General, even @mentioned
+        Assert.True(PopupRules.ForMessageInMyJobs(dm, mine, inMyJob));                 // DM from someone in your job
+        Assert.False(PopupRules.ForMessageInMyJobs(dm, mine, elsewhere));              // DM from someone in another job
+        Assert.False(PopupRules.ForMessageInMyJobs(dm, mine, null));                   // DM, sender's drawings unknown
+        Assert.False(PopupRules.ForMessageInMyJobs("job-252525", PopupRules.JobsOf(Array.Empty<string>()), null)); // no drawings open
+        Assert.False(PopupRules.ForMessageInMyJobs("teams:abc", mine, inMyJob));       // Teams chat
+    }
+
+    [Fact]
+    public void DoNotDisturbIsOnUnlessTurnedOff()
+    {
+        Assert.True(new CiSettings().OnlyMyJobs);
+        string dir = Path.Combine(Path.GetTempPath(), "cw-dnd-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string user = Path.Combine(dir, "settings.json");
+        File.WriteAllText(user, "{\"popups\": true}");                                 // settings from before 1.5.1
+        Assert.True(CiSettings.Load(Path.Combine(dir, "none.json"), user).OnlyMyJobs);
+        new CiSettings { OnlyMyJobs = false }.Save(user);
+        Assert.False(CiSettings.Load(Path.Combine(dir, "none.json"), user).OnlyMyJobs);
+        Directory.Delete(dir, true);
+    }
 }

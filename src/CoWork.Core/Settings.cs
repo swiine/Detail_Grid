@@ -20,6 +20,19 @@ public sealed class CiSettings
     /// <summary>Pop up in the status bar when a message arrives while the palette is closed.</summary>
     public bool Popups { get; set; } = true;
 
+    /// <summary>
+    /// Do not disturb, always (on unless turned off): pop-ups and command-line notes only for jobs you're working in
+    /// (a drawing of that 6-digit job is open) - that job's chat, someone opening a drawing in it, a session in it, or a
+    /// private message from someone working in it. Everything else just counts as unread.
+    /// </summary>
+    public bool OnlyMyJobs { get; set; } = true;
+
+    /// <summary>
+    /// Licences needed to use CoWork (from cowork.json only; off unless set). Off: everyone can use it except people
+    /// you block (CoWork-Admin K). On: only people with a licence, as before 1.5.1.
+    /// </summary>
+    public bool LicencesRequired { get; set; }
+
     /// <summary>Your friends (saved on your PC only).</summary>
     public List<Friend> Friends { get; set; } = new();
 
@@ -110,6 +123,7 @@ public sealed class CiSettings
             if (!string.IsNullOrWhiteSpace(u.Folder)) s.Folder = u.Folder;
             if (!string.IsNullOrWhiteSpace(u.DisplayName)) s.DisplayName = u.DisplayName;
             s.Popups = u.Popups;
+            s.OnlyMyJobs = u.OnlyMyJobs;
             s.Friends = u.Friends ?? new();
             s.FriendAlerts = u.FriendAlerts;
             if (!string.IsNullOrWhiteSpace(u.Theme)) s.Theme = u.Theme;

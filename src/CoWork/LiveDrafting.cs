@@ -569,7 +569,7 @@ namespace CoWork
                 }
                 Start(mine, s, me, host: true, keepSeq: seq, replayAll: true);
                 Commands.Write($"\n[CoWork] You're now the host of {Path.GetFileName(s.Drawing)}. Only you can save; autosave is on.");
-                CiUi.Announce("You're now the host", $"CoWork in {Path.GetFileName(s.Drawing)} is yours to save.", "CoWork page", () => CiUi.Show(Page.Session));
+                CiUi.Announce("You're now the host", $"CoWork in {Path.GetFileName(s.Drawing)} is yours to save.", "CoWork page", () => CiUi.Show(Page.Session), myJob: true);
             }
             catch (System.Exception ex)
             {
