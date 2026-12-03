@@ -706,3 +706,24 @@ public class BlockListTests
         Directory.Delete(dir, true);
     }
 }
+
+/// <summary>A guest's SAVE: they ask, the host saves the real drawing once the guest's changes are in.</summary>
+public class GuestSaveTests
+{
+    [Fact]
+    public void TheHostWaitsForTheGuestsLastChangeThenSaves()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "cw-save-" + Guid.NewGuid().ToString("N"));
+        var at = new DateTimeOffset(2026, 12, 3, 6, 30, 0, TimeSpan.Zero);
+        LiveFolder.WriteSaveAsk(dir, new LiveFolder.SaveNote(7, at, "Sam"));
+        LiveFolder.SaveNote ask = LiveFolder.ReadSaveAsk(dir)!;
+        Assert.Equal((7L, "Sam"), (ask.Seq, ask.Name));
+        Assert.False(LiveFolder.SaveReady(ask, 6, at.AddSeconds(2), TimeSpan.FromSeconds(30)));   // change 7 not here yet
+        Assert.True(LiveFolder.SaveReady(ask, 7, at.AddSeconds(2), TimeSpan.FromSeconds(30)));    // it is now
+        Assert.True(LiveFolder.SaveReady(ask, 6, at.AddSeconds(31), TimeSpan.FromSeconds(30)));   // never came: save anyway
+        Assert.Null(LiveFolder.ReadSaved(dir));
+        LiveFolder.WriteSaved(dir, new LiveFolder.SaveNote(3, at, "Corey"));
+        Assert.Equal("Corey", LiveFolder.ReadSaved(dir)!.Name);
+        Directory.Delete(dir, true);
+    }
+}

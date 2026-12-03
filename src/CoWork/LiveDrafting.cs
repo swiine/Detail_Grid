@@ -56,6 +56,12 @@ namespace CoWork
         private static DateTime _takeoverStarted, _takeoverNextTry;
         private static bool _replayOwn;                // after taking over: re-apply your own earlier changes too
         private static DateTime _lastAutosave;
+        // Saving from a guest: guests' QSAVE/SAVE is turned into a request; the host saves the real drawing.
+        private static volatile bool _guestSaveWanted;
+        private static readonly ConcurrentDictionary<string, LiveFolder.SaveNote> _saveAsks = new();      // host: dir -> ask
+        private static readonly ConcurrentDictionary<string, DateTimeOffset> _saveHandled = new();        // host: dir -> ask time done
+        private static DateTimeOffset _lastSavedSeen;                                                      // guest: host's last save
+        private static volatile LiveFolder.SaveNote? _savedNews;
         private static bool _applying;
 
         // Shared ids <-> objects in this drawing.
@@ -322,6 +328,11 @@ namespace CoWork
             _roles = LiveRoles.None;
             _lastAutosave = DateTime.UtcNow;
             _lastBackup = DateTime.UtcNow;
+            _guestSaveWanted = false;
+            _saveAsks.Clear();
+            _saveHandled.Clear();
+            _savedNews = null;
+            _lastSavedSeen = DateTimeOffset.MinValue;
             _doc = doc;
             _db = doc.Database;
             _session = s;
@@ -372,6 +383,7 @@ namespace CoWork
             doc.CommandCancelled += OnCommandDone;
             doc.CommandFailed += OnCommandDone;
             doc.BeginDocumentClose += OnClosing;
+            AcApp.DocumentManager.DocumentLockModeChanged += OnLockModeChanged;
             _live.Clear();
             _lastHereFile = DateTime.MinValue;
             _follow = null; _applied = default; _view = default;
@@ -406,6 +418,7 @@ namespace CoWork
                 doc.CommandCancelled -= OnCommandDone;
                 doc.CommandFailed -= OnCommandDone;
                 doc.BeginDocumentClose -= OnClosing;
+                AcApp.DocumentManager.DocumentLockModeChanged -= OnLockModeChanged;
             }
             catch (System.Exception swallowed) { CoWork.Core.Log.Swallowed(swallowed); }
             ClearMarks();
@@ -601,6 +614,62 @@ namespace CoWork
                 Commands.Write($"\n[CoWork] Autosaved {Path.GetFileName(doc.Name)} ({DateTime.Now:HH:mm}).");
             }
             catch (System.Exception ex) { CoWork.Core.Log.Error("Autosave", ex); }
+        }
+
+        /// <summary>A guest typed QSAVE / SAVE (or pressed Ctrl+S): instead of a read-only "save as", ask the host to save.</summary>
+        private static void OnLockModeChanged(object? sender, DocumentLockModeChangedEventArgs e)
+        {
+            if (_host || _doc == null || e.Document != _doc || IsViewer) return;
+            string cmd = e.GlobalCommandName.TrimStart('#').ToUpperInvariant();
+            if (cmd is not ("QSAVE" or "SAVE")) return;
+            e.Veto();
+            _guestSaveWanted = true; // sent on the next tick, once the command has gone and your last change is out
+        }
+
+        /// <summary>Guest: send your last changes, then ask the host to save the real drawing once they have them.</summary>
+        private static void AskHostToSave()
+        {
+            _guestSaveWanted = false;
+            if (_session is not { } s) return;
+            var ask = new LiveFolder.SaveNote(_seq, DateTimeOffset.UtcNow, ChatHub.Settings.Name);
+            string dir = _myDir;
+            // After this PC's change files are written (they go one at a time, in order), so the host sees them first.
+            _folderWrites = _folderWrites.ContinueWith(_ =>
+            {
+                try { LiveFolder.WriteSaveAsk(dir, ask); SessionChannel.Poke("live:" + s.Id); }
+                catch (System.Exception ex) { CoWork.Core.Log.Error("Asking the host to save", ex); }
+            }, System.Threading.Tasks.TaskScheduler.Default);
+            Commands.Write($"\n[CoWork] Asked {s.HostName} to save {Path.GetFileName(s.Drawing)} - it saves as soon as your changes reach them.");
+        }
+
+        /// <summary>Host: a guest asked to save. Once their changes are all in this drawing, save it (QSAVE) and say so.</summary>
+        private static void SaveForGuests(Document doc)
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            var ready = new List<(string Dir, LiveFolder.SaveNote Ask)>();
+            foreach (var (dir, ask) in _saveAsks)
+            {
+                long have = _queuedUpTo.TryGetValue(dir, out long q) ? q : 0;
+                // Their last change has arrived and been applied (or 30 s passed - save what's here rather than never).
+                if (LiveFolder.SaveReady(ask, have, now, TimeSpan.FromSeconds(30)) && _incoming.IsEmpty) ready.Add((dir, ask));
+            }
+            if (ready.Count == 0) return;
+            foreach (var (dir, ask) in ready) { _saveAsks.TryRemove(dir, out _); _saveHandled[dir] = ask.At; }
+            _lastAutosave = DateTime.UtcNow;
+            string who = string.Join(", ", ready.Select(r => r.Ask.Name).Distinct());
+            try
+            {
+                doc.SendStringToExecute("_.QSAVE\n", true, false, false);
+                Commands.Write($"\n[CoWork] Saved {Path.GetFileName(doc.Name)} for {who} ({DateTime.Now:HH:mm}).");
+                var note = new LiveFolder.SaveNote(_seq, DateTimeOffset.UtcNow, ChatHub.Settings.Name);
+                string dir = _myDir;
+                _folderWrites = _folderWrites.ContinueWith(_ =>
+                {
+                    try { LiveFolder.WriteSaved(dir, note); PokeSession(); }
+                    catch (System.Exception ex) { CoWork.Core.Log.Error("Saying the drawing was saved", ex); }
+                }, System.Threading.Tasks.TaskScheduler.Default);
+            }
+            catch (System.Exception ex) { CoWork.Core.Log.Error("Saving for a guest", ex); }
         }
 
         /// <summary>
@@ -896,6 +965,11 @@ namespace CoWork
             }
             if (_becomeHost && string.IsNullOrEmpty(doc.CommandInProgress)) { TakeOver(doc); return; }
             if (_host) { Autosave(doc); TimedBackup(); }
+            if (_savedNews is { } saved)
+            {
+                _savedNews = null;
+                Commands.Write($"\n[CoWork] {_session?.HostName ?? "The host"} saved {Path.GetFileName(_session?.Drawing ?? doc.Name)} ({saved.At.LocalDateTime:HH:mm}).");
+            }
             if (_peopleChanged) { _peopleChanged = false; DrawMarks(); Changed?.Invoke(); }
             if (_presenterChanged && _people.Any(p => p.Id == _session?.Presenter) | _session?.Presenter == null) { _presenterChanged = false; ApplyPresenter(); Changed?.Invoke(); }
             if (_cursorMoved && DateTime.UtcNow - _lastHere > TimeSpan.FromMilliseconds(SessionChannel.Fast ? 30 : 80)) WriteHereSoon();
@@ -906,6 +980,8 @@ namespace CoWork
             {
                 ApplyIncoming();
                 Flush();
+                if (_guestSaveWanted) AskHostToSave();
+                if (_host && !_saveAsks.IsEmpty) SaveForGuests(doc);
             }
             catch (System.Exception ex)
             {
@@ -971,6 +1047,17 @@ namespace CoWork
                             _queuedUpTo[dir] = b.Seq;
                         }
                     }
+
+                if (_host)
+                    foreach (string dir in dirs)
+                        if (LiveFolder.ReadSaveAsk(dir) is { } ask && (!_saveHandled.TryGetValue(dir, out var done) || ask.At > done))
+                            _saveAsks[dir] = ask;
+                if (!_host && _session is { } cur && LiveFolder.ReadSaved(LiveFolder.PersonDir(ChatHub.DataFolder, cur.Id, cur.HostId)) is { } saved)
+                {
+                    if (_lastSavedSeen == DateTimeOffset.MinValue) _lastSavedSeen = saved.At; // an older save: not news
+                    else if (saved.At > _lastSavedSeen) { _lastSavedSeen = saved.At; _savedNews = saved; }
+                }
+                else if (!_host && _lastSavedSeen == DateTimeOffset.MinValue) _lastSavedSeen = DateTimeOffset.MinValue.AddTicks(1);
 
                 if (DateTime.UtcNow - _lastHere > TimeSpan.FromSeconds(5)) WriteHere();
             }

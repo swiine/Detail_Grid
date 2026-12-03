@@ -335,6 +335,31 @@ public static class LiveFolder
     /// </summary>
     public static bool HostGone(DateTimeOffset lastSeen, DateTimeOffset now) => now - lastSeen > HostTimeout;
 
+    /// <summary>
+    /// Saving from a guest's PC: the guest asks (save.json in their own folder: their last change number and when), the
+    /// host saves the real drawing once that change is in, then says so (saved.json in the host's folder).
+    /// </summary>
+    public sealed record SaveNote(long Seq, DateTimeOffset At, string Name);
+
+    public static void WriteSaveAsk(string personDir, SaveNote note)
+    {
+        Directory.CreateDirectory(personDir);
+        WriteAtomic(Path.Combine(personDir, "save.json"), JsonSerializer.Serialize(note, Json));
+    }
+
+    public static SaveNote? ReadSaveAsk(string personDir) => Read<SaveNote>(Path.Combine(personDir, "save.json"));
+
+    public static void WriteSaved(string personDir, SaveNote note)
+    {
+        Directory.CreateDirectory(personDir);
+        WriteAtomic(Path.Combine(personDir, "saved.json"), JsonSerializer.Serialize(note, Json));
+    }
+
+    public static SaveNote? ReadSaved(string personDir) => Read<SaveNote>(Path.Combine(personDir, "saved.json"));
+
+    /// <summary>A guest's save can go ahead once the host has every change up to the one the guest asked after.</summary>
+    public static bool SaveReady(SaveNote ask, long haveUpTo, DateTimeOffset now, TimeSpan wait) => haveUpTo >= ask.Seq || now - ask.At > wait;
+
     public static void WriteRoles(string sessionDir, LiveRoles roles)
     {
         Directory.CreateDirectory(sessionDir);
