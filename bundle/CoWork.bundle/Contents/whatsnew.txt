@@ -1,3 +1,6 @@
+1.5.2
+- Less lag: chat reads the shared folder far less - who's online, new people in a chat, pins and read ticks every 5 seconds instead of every half second, and new messages every 2 seconds once a chat has been quiet for a minute (back to every half second as soon as anyone writes). Lighter on the network for everyone.
+
 1.5.1
 - Do not disturb is always on: CoWork only pops up (or writes to the command line) for jobs you're working in - that job's chat, someone opening a drawing in it, a CoWork session in it, or a private message from someone working in it. Everything else, @mentions included, just adds to the unread counts. Untick it in Settings > Pop-ups to go back to the old rules. Busy (CWBUSY) still pauses everything.
 - No more licences: everyone at the office can use CoWork without asking for access or pasting a key. Your admin can still block a person (CoWork is then unavailable for them).

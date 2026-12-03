@@ -59,6 +59,14 @@ namespace CoWork
         private static Timer? _timer;
         private static ChatStore? _store;
         private static int _busy, _ticks;
+        // Everything else (who's online, new people in a room, pins, read marks) is read every few seconds, or straight
+        // away when the server says something changed; new messages are read on every tick.
+        private static readonly TimeSpan FullRead = TimeSpan.FromSeconds(5);
+        // No new messages for a minute: read every 2 s instead (until the next message, or you send one).
+        private static readonly TimeSpan QuietAfter = TimeSpan.FromMinutes(1), QuietRate = TimeSpan.FromSeconds(2);
+        private static DateTime _lastFull = DateTime.MinValue, _lastNews = DateTime.UtcNow;
+        private static volatile bool _readAll = true;
+        private static TimeSpan _period;
         private static DateTime _lastHeartbeat = DateTime.MinValue;
         private static List<OnlinePerson> _everyone = new();
         private static HashSet<string> _onlineUsers = new(StringComparer.OrdinalIgnoreCase);
@@ -127,7 +135,10 @@ namespace CoWork
             }
             _store = new ChatStore(Settings.Folder!, Environment.UserName, Settings.Name, Environment.MachineName);
             _lastHeartbeat = DateTime.MinValue;
-            _timer = new Timer(_ => Tick(), null, TimeSpan.Zero, Settings.ChatRefresh);
+            _readAll = true;
+            _lastNews = DateTime.UtcNow;
+            _period = Settings.ChatRefresh;
+            _timer = new Timer(_ => Tick(), null, TimeSpan.Zero, _period);
             ServerLink.Start();
             // Once a session: forget people who haven't been on for 90 days.
             ChatStore tidy = _store;
@@ -246,6 +257,7 @@ namespace CoWork
             try
             {
                 ChatMessage m = store.Post(room.Id, text, drawing, button);
+                _lastNews = DateTime.UtcNow; // you're chatting: read at the usual rate again
                 ServerLink.Poke("chat:" + room.Id);
                 AddMessages(room, new List<ChatMessage> { m });
                 return true;
@@ -469,6 +481,9 @@ namespace CoWork
                     Directory.CreateDirectory(Settings.Folder);
                 }
                 _ticks++;
+                DateTime now = DateTime.UtcNow;
+                bool all = _readAll || now - _lastFull >= FullRead;
+                if (all) { _readAll = false; _lastFull = now; }
                 Room[] rooms;
                 lock (Rooms) rooms = Rooms.Where(r => !r.IsTeams).ToArray();
                 foreach (Room r in rooms)
@@ -481,25 +496,25 @@ namespace CoWork
                     }
                     else
                     {
-                        List<ChatMessage> fresh = store.ReadNew(r.Id);
-                        if (fresh.Count > 0) Ui(() => AddMessages(r, fresh));
+                        List<ChatMessage> fresh = store.ReadNew(r.Id, rescan: all);
+                        if (fresh.Count > 0) { _lastNews = now; Ui(() => AddMessages(r, fresh)); }
                     }
                 }
-                if (_ticks % 8 == 1)
+                if (all)
                 {
                     // Private chats someone started with you.
                     foreach (string id in store.PrivateRoomsForMe())
                         if (rooms.All(r => r.Id != id)) Ui(() => AddRoom(id));
                 }
                 if (Settings.BusyUntil is { } busy && busy <= DateTimeOffset.UtcNow) Ui(() => SetBusy(null)); // ran out
-                if (_ticks % 4 == 3)
+                if (all)
                     foreach (Room r in rooms.Where(r => r.Loaded && Core.Rooms.IsPrivate(r.Id)))
                     {
                         Dictionary<string, DateTimeOffset> marks = store.ReadMarks(r.Id);
                         if (marks.Count != r.ReadBy.Count || marks.Any(kv => !r.ReadBy.TryGetValue(kv.Key, out var t) || t != kv.Value))
                             Ui(() => { r.ReadBy = marks; ReadChanged?.Invoke(r); });
                     }
-                if (_ticks % 4 == 2)
+                if (all)
                     foreach (Room r in rooms.Where(r => r.Loaded))
                     {
                         List<PinEvent> pins = store.Pins(r.Id);
@@ -516,8 +531,11 @@ namespace CoWork
                         Settings.IsBusy ? Settings.BusyUntil : null);
                     if (news) ServerLink.Poke("online");
                 }
-                List<OnlinePerson> everyone = store.LastSeen();
-                Ui(() => OnPeople(everyone));
+                if (all)
+                {
+                    List<OnlinePerson> everyone = store.LastSeen();
+                    Ui(() => OnPeople(everyone));
+                }
                 if (Problem != null) Ui(() => SetProblem(null));
             }
             catch (Exception ex)
@@ -530,18 +548,21 @@ namespace CoWork
             {
                 Interlocked.Exchange(ref _busy, 0);
                 if (_again) { _again = false; Nudge(); } // a change arrived while reading: read again
+                else if (Period != _period) { try { _period = Period; _timer?.Change(_period, _period); } catch (ObjectDisposedException) { } }
             }
         }
 
         private static volatile bool _again;
 
         /// <summary>How often the folder is read: the usual rate, or every 3 s as a backstop while the server tells us of changes.</summary>
-        private static TimeSpan Period => ServerLink.Connected && Settings.ChatRefresh < TimeSpan.FromSeconds(3) ? TimeSpan.FromSeconds(3) : Settings.ChatRefresh;
+        private static TimeSpan Period => ServerLink.Connected && Settings.ChatRefresh < TimeSpan.FromSeconds(3) ? TimeSpan.FromSeconds(3)
+            : DateTime.UtcNow - _lastNews > QuietAfter && Settings.ChatRefresh < QuietRate ? QuietRate : Settings.ChatRefresh;
 
         /// <summary>Something changed (the server said so): read the folder now.</summary>
         public static void Nudge()
         {
-            try { _timer?.Change(TimeSpan.Zero, Period); } catch (ObjectDisposedException) { }
+            _readAll = true;
+            try { _period = Period; _timer?.Change(TimeSpan.Zero, _period); } catch (ObjectDisposedException) { }
         }
 
         /// <summary>The server connected or dropped: switch read rate.</summary>

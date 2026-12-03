@@ -14,6 +14,20 @@ public class CoWorkTests : IDisposable
     }
 
     [Fact]
+    public void QuickReadsPickUpKnownPeopleAndRescansFindNewOnes()
+    {
+        var hana = new ChatStore(_folder, "hana", "Hana", "PC1");
+        var cal = new ChatStore(_folder, "cal", "Cal", "PC2");
+        var jo = new ChatStore(_folder, "jo", "Jo", "PC3");
+        hana.Post(Rooms.Lobby, "one");
+        Assert.Single(cal.ReadNew(Rooms.Lobby));                     // finds Hana's folder
+        hana.Post(Rooms.Lobby, "two");
+        jo.Post(Rooms.Lobby, "hi from jo");
+        Assert.Equal(new[] { "two" }, cal.ReadNew(Rooms.Lobby, rescan: false).Select(m => m.Text)); // known people only
+        Assert.Equal(new[] { "hi from jo" }, cal.ReadNew(Rooms.Lobby, rescan: true).Select(m => m.Text)); // Jo found
+    }
+
+    [Fact]
     public void MessagesReachOtherPeople()
     {
         var hana = new ChatStore(_folder, "hana", "Hana", "PC1");

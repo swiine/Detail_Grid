@@ -18,6 +18,7 @@ public sealed class ChatStore
 
     private readonly object _lock = new();
     private readonly Dictionary<string, long> _read = new(StringComparer.OrdinalIgnoreCase); // file -> bytes read
+    private readonly Dictionary<string, string[]> _people = new(StringComparer.OrdinalIgnoreCase); // room -> person folders (cached)
     private readonly string _folder, _me;
 
     public ChatStore(string folder, string user, string name, string machine)
@@ -169,15 +170,15 @@ public sealed class ChatStore
     }
 
     /// <summary>Messages added to a room since the last call (or since <see cref="History"/>).</summary>
-    public List<ChatMessage> ReadNew(string room)
+    /// <param name="rescan">Look for people who've started writing in the room (otherwise the folders found last time
+    /// are used, which saves listing the room on every read).</param>
+    public List<ChatMessage> ReadNew(string room, bool rescan = true)
     {
         var fresh = new List<ChatMessage>();
-        foreach (string file in RoomFiles(room))
+        foreach ((string file, long size) in RoomFileSizes(room, rescan))
         {
             long from;
             lock (_lock) from = _read.TryGetValue(file, out long r) ? r : 0;
-            long size;
-            try { size = new FileInfo(file).Length; } catch (IOException) { continue; }
             if (size == from) continue;
             if (size < from) from = 0; // the file was replaced
             long end = ReadLines(file, from, fresh);
@@ -187,18 +188,34 @@ public sealed class ChatStore
     }
 
     /// <summary>This month's and last month's files for everyone in the room.</summary>
-    private IEnumerable<string> RoomFiles(string room)
+    private IEnumerable<string> RoomFiles(string room) => RoomFileSizes(room, rescan: true).Select(f => f.File);
+
+    /// <summary>
+    /// This month's and last month's files for everyone in the room, with their sizes: one folder listing per person
+    /// (the listing carries the sizes), instead of a check per file.
+    /// </summary>
+    private List<(string File, long Size)> RoomFileSizes(string room, bool rescan)
     {
-        string dir = RoomDir(room);
-        if (!Directory.Exists(dir)) yield break;
+        var result = new List<(string, long)>();
+        string[]? people;
+        lock (_lock) _people.TryGetValue(room, out people);
+        if (rescan || people == null)
+        {
+            string dir = RoomDir(room);
+            try { people = Directory.Exists(dir) ? Directory.GetDirectories(dir) : Array.Empty<string>(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { people ??= Array.Empty<string>(); }
+            lock (_lock) _people[room] = people;
+        }
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        string[] months = { Month(now.AddMonths(-1)), Month(now) };
-        foreach (string person in Directory.GetDirectories(dir))
-            foreach (string m in months)
+        var months = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Month(now.AddMonths(-1)) + ".jsonl", Month(now) + ".jsonl" };
+        foreach (string person in people)
+            try
             {
-                string f = Path.Combine(person, m + ".jsonl");
-                if (File.Exists(f)) yield return f;
+                foreach (FileInfo f in new DirectoryInfo(person).EnumerateFiles("*.jsonl"))
+                    if (months.Contains(f.Name)) result.Add((f.FullName, f.Length));
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return result.OrderBy(f => f.Item1, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Reads whole lines from <paramref name="from"/>; a half-written last line waits for next time.</summary>
