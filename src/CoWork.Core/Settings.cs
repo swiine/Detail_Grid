@@ -28,6 +28,12 @@ public sealed class CiSettings
     public bool OnlyMyJobs { get; set; } = true;
 
     /// <summary>
+    /// No notifications at all (on unless turned off, 1.5.3): no pop-ups and no command-line notes for messages, friends
+    /// or people in your jobs - new messages only add to the unread counts. CoWork session notes (join, host, saved) stay.
+    /// </summary>
+    public bool NoNotifications { get; set; } = true;
+
+    /// <summary>
     /// Licences needed to use CoWork (from cowork.json only; off unless set). Off: everyone can use it except people
     /// you block (CoWork-Admin K). On: only people with a licence, as before 1.5.1.
     /// </summary>
@@ -124,6 +130,7 @@ public sealed class CiSettings
             if (!string.IsNullOrWhiteSpace(u.DisplayName)) s.DisplayName = u.DisplayName;
             s.Popups = u.Popups;
             s.OnlyMyJobs = u.OnlyMyJobs;
+            s.NoNotifications = u.NoNotifications;
             s.Friends = u.Friends ?? new();
             s.FriendAlerts = u.FriendAlerts;
             if (!string.IsNullOrWhiteSpace(u.Theme)) s.Theme = u.Theme;

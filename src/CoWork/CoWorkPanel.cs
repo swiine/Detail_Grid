@@ -1540,6 +1540,13 @@ namespace CoWork
             })));
 
             _settings.Children.Add(Heading("Pop-ups"));
+            _settings.Children.Add(Check("Turn off all notifications (new messages only add to the unread counts)", ChatHub.Settings.NoNotifications, on =>
+            {
+                CiSettings mine = CiSettings.LoadUserOnly();
+                mine.NoNotifications = on;
+                mine.Save();
+                ChatHub.Settings.NoNotifications = on;
+            }));
             _settings.Children.Add(Check("Do not disturb, except jobs I'm working in (that job's chat, someone opening a drawing in it, " +
                 "a session in it, a private message from someone in it). Everything else just counts as unread.", ChatHub.Settings.OnlyMyJobs, on =>
             {

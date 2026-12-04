@@ -567,6 +567,8 @@ namespace CoWork
         /// <summary>Someone else has a drawing you have open.</summary>
         public static void SomeoneHasIt(JobAlerts.Alert a)
         {
+            _panel?.RefreshSessionIfShown();
+            if (ChatHub.Settings.NoNotifications) return; // still shown on the CoWork page, just not announced
             OnlinePerson p = a.Person;
             string file = Path.GetFileName(a.Drawing);
             if (a.SameDrawing)
@@ -663,6 +665,7 @@ namespace CoWork
             UpdateTitle();
             // Already looking at the chat: no pop-up, unless you're @mentioned somewhere else.
             if (!mentioned && _panel != null && IsVisible && _panel.IsExpanded && _panel.Page == Page.Chat) return;
+            if (ChatHub.Settings.NoNotifications) return; // notifications off: the unread count is all
             string preview = m.Text.Length > 150 ? m.Text[..150] + "..." : m.Text;
             System.Collections.Generic.HashSet<string> myJobs = PopupRules.JobsOf(ChatHub.OpenDrawings);
             bool onlyMyJobs = ChatHub.Settings.OnlyMyJobs;
@@ -695,7 +698,7 @@ namespace CoWork
         /// <param name="myJob">It's about a job you're working in (still shown when do not disturb lets only your jobs through).</param>
         public static void Announce(string title, string text, string link, Action onLink, bool myJob = false)
         {
-            if (_tray == null || ChatHub.Settings.IsBusy || (ChatHub.Settings.OnlyMyJobs && !myJob)) return;
+            if (_tray == null || ChatHub.Settings.NoNotifications || ChatHub.Settings.IsBusy || (ChatHub.Settings.OnlyMyJobs && !myJob)) return;
             try
             {
                 var bubble = new TrayItemBubbleWindow { Title = title, Text = text, HyperText = link, IconType = IconType.Information };
@@ -725,7 +728,7 @@ namespace CoWork
 
         /// <summary>A friend just came online: a pop-up from the status-bar icon.</summary>
         /// <summary>A friend came online: command line only (friends coming online don't pop up).</summary>
-        public static void FriendOnline(Friend f) => Commands.Write($"\n[CoWork] {f.Name} is online.");
+        public static void FriendOnline(Friend f) { if (!ChatHub.Settings.NoNotifications) Commands.Write($"\n[CoWork] {f.Name} is online."); }
 
         public static void AddTrayIcon()
         {

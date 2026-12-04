@@ -296,11 +296,13 @@ public class PopupRuleTests
     public void DoNotDisturbIsOnUnlessTurnedOff()
     {
         Assert.True(new CiSettings().OnlyMyJobs);
+        Assert.True(new CiSettings().NoNotifications);
         string dir = Path.Combine(Path.GetTempPath(), "cw-dnd-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         string user = Path.Combine(dir, "settings.json");
         File.WriteAllText(user, "{\"popups\": true}");                                 // settings from before 1.5.1
         Assert.True(CiSettings.Load(Path.Combine(dir, "none.json"), user).OnlyMyJobs);
+        Assert.True(CiSettings.Load(Path.Combine(dir, "none.json"), user).NoNotifications);
         new CiSettings { OnlyMyJobs = false }.Save(user);
         Assert.False(CiSettings.Load(Path.Combine(dir, "none.json"), user).OnlyMyJobs);
         Directory.Delete(dir, true);

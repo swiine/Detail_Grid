@@ -1,4 +1,4 @@
-CoWork 1.5.2 - chat, friends and live multiplayer drafting for Civil 3D 2025 / 2026
+CoWork 1.5.3 - chat, friends and live multiplayer drafting for Civil 3D 2025 / 2026
 ==========================================================================
 
 Its own tool: its own folder, settings and commands. It doesn't use or touch
@@ -86,15 +86,14 @@ EDIT / DELETE / PIN
   Right-click a message: edit or delete your own, or pin any message to the
   top of the chat ("📌 2 pinned").
 
-DO NOT DISTURB (always on)
-  CoWork only pops up for jobs you're working in (a drawing of that 6-digit
-  job is open): that job's chat, someone opening a drawing in it, a CoWork
-  session in it, or a private message from someone working in it.
-  Everything else, @mentions included, just adds to the unread counts.
-  Settings -> Pop-ups: untick "Do not disturb, except jobs I'm working in"
-  to go back to pop-ups for every private message and @mention.
-  Friends page -> "Busy 1 hour" / "Until tomorrow" (or type CWBUSY) pauses
-  even your jobs' pop-ups; friends see you're busy.
+NOTIFICATIONS (off)
+  CoWork doesn't pop up or write chat messages to the command line. New
+  messages only add to the unread counts on the strip. CoWork session notes
+  (join offers, you're now the host, saved) still show on the command line.
+  Settings -> Pop-ups: untick "Turn off all notifications" to get them back
+  (then only jobs you're working in pop up, unless you untick that too).
+  Friends page -> "Busy 1 hour" / "Until tomorrow" (or type CWBUSY) shows
+  friends you're busy.
 
 @MENTIONS
   Type @Sam (or @SamSmith / @login) in a message. Typing @ suggests names.
