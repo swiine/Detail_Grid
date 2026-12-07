@@ -9,3 +9,6 @@ bundle/CoWork.bundle/Contents/*.dll
 
 # Licence signing key: never commit it
 *private*.key
+
+# CoWork build output (copied by the build; published signed by CoWork-Admin)
+bundle/CoWork.bundle/Contents/app/
