@@ -31,6 +31,26 @@ public class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public void AnUnsignedCopyInstalledOnThisPcRunsWhenItsNewer()
+    {
+        // The installer put a newer, unsigned CoWork next to the loader; the release folder names an older signed one.
+        string bundled = Path.Combine(_root, "bundle-app");
+        Directory.CreateDirectory(bundled);
+        File.Copy(typeof(Licensing).Assembly.Location, Path.Combine(bundled, "CoWork.dll"));
+        string mine = Updater.Installed(bundled)!.Version;
+        string release = Path.Combine(_root, "release"), cache = Path.Combine(_root, "cache");
+        Updater.Publish(Build("old", "1.0.0"), release, "1.0.0", Sign);
+        Updater.Choice c = Updater.Choose(release, cache, bundled, _pub)!;
+        Assert.Equal(mine, c.Version);
+        Assert.Equal(bundled, c.Folder);
+        Assert.Contains(c.Manifest.Files, f => f.Name == "CoWork.dll");
+
+        // An unsigned copy anywhere else (the release folder) still doesn't count.
+        string fake = Build("fake", "9.0.0");
+        Assert.Null(Updater.Verify(fake, _pub));
+    }
+
+    [Fact]
     public void NewReleaseIsCopiedCheckedAndUsed()
     {
         string bundled = Build("bundle-app", "1.0.0");

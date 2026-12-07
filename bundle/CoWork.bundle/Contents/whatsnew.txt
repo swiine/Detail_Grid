@@ -1,3 +1,6 @@
+1.5.4
+- Works straight from the installer: the CoWork installed on your PC runs as it is, without being published and signed first, whenever it's newer than the version published to the release folder. Updates from the release folder still have to be signed. (Loader 1.4.0.)
+
 1.5.3
 - Notifications are off: no pop-ups and no command-line notes for chat messages, friends coming online or people opening drawings in your jobs. New messages only add to the unread counts on the CoWork strip. CoWork session notes (join offers, you're now the host, saved) still show on the command line. Settings > Pop-ups turns notifications back on.
 

@@ -155,6 +155,24 @@ namespace CoWork.Loader
             return (latest, previous);
         }
 
+        /// <summary>
+        /// An unsigned copy installed on this PC: a manifest made from its DLLs, with CoWork.dll's version. Null if there's
+        /// no CoWork.dll there.
+        /// </summary>
+        public static Manifest? Installed(string dir)
+        {
+            try
+            {
+                string dll = Path.Combine(dir, "CoWork.dll");
+                if (!File.Exists(dll)) return null;
+                System.Version? v = System.Reflection.AssemblyName.GetAssemblyName(dll).Version;
+                if (v == null) return null;
+                var files = Directory.GetFiles(dir, "*.dll").Select(f => new FileHash(Path.GetFileName(f), Hash(f))).ToList();
+                return new Manifest(new System.Version(v.Major, v.Minor, Math.Max(0, v.Build)).ToString(), File.GetLastWriteTimeUtc(dll), files);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException) { return null; }
+        }
+
         /// <summary>The folder's manifest if it's signed by the issuer and every listed file matches (else null).</summary>
         public static Manifest? Verify(string dir, string publicKey = PublicKey)
         {
@@ -197,6 +215,9 @@ namespace CoWork.Loader
                 if (Verify(dir, publicKey) is { } m) found.Add((System.Version.Parse(m.Version), dir, m));
             }
             Consider(bundledApp);
+            // The copy installed on this PC, next to the loader (by the installer): trusted as it is, signed or not -
+            // anyone who could change it could change the loader too. Only copies from the release folder must be signed.
+            if (found.Count == 0 && Installed(bundledApp) is { } own) found.Add((System.Version.Parse(own.Version), bundledApp, own));
             if (Directory.Exists(cacheRoot))
                 foreach (string d in Directory.GetDirectories(cacheRoot))
                     if (!Path.GetFileName(d).Contains(".tmp")) Consider(d);
